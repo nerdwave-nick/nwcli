@@ -54,6 +54,46 @@ Shell completion: serve `app.Complete(words, completers)` through
 `nwcli.WriteCompletion` under a hidden command such as `__complete`, and print
 the shell script with `nwcli.WriteScript(w, "bash", "app", "__complete")`.
 
+## Machine-readable description
+
+`app.Describe()` returns a `Description` of the whole tree, and
+`app.WriteDescription(w)` writes it as JSON, for other programs (launchers,
+assistants, documentation generators) that want to offer completion, help or
+an interface for a tool without parsing its help text:
+
+```json
+{
+  "nwcli": 1,
+  "command": {
+    "name": "app",
+    "summary": "Do things",
+    "commands": [
+      {
+        "name": "create",
+        "summary": "Create items",
+        "path": ["create"],
+        "flags": [
+          {"name": "item", "usage": "Item TITLE", "placeholder": "TITLE",
+           "value": {"kind": "free"}, "repeat": "once",
+           "fields": [{"name": "note", "usage": "Item NOTE", "placeholder": "NOTE",
+                       "value": {"kind": "free"}, "repeat": "once"}]}
+        ]
+      }
+    ]
+  }
+}
+```
+
+The details:
+- Every command lists the flags that apply to it, its own first, then the
+  inherited ones, which are marked `"inherited": true`. `Without` is already
+  applied.
+- Value kinds and repeat modes appear as words.
+- Dynamic values name their completer. A reader asks the program itself for
+  those candidates, through its completion command.
+- `"nwcli"` is the format version.
+- The implicit `-h`/`--help` and the root's `help` command are not listed.
+
 ## Provenance
 
 `nwcli` was extracted, as a copy, from the `internal/nwcli` package of
