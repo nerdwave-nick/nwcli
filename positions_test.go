@@ -1,6 +1,9 @@
 package nwcli
 
 import (
+	"bytes"
+	"encoding/json"
+	"math"
 	"reflect"
 	"strings"
 	"testing"
@@ -163,5 +166,76 @@ func TestValidateRejectsDeclaredInherited(t *testing.T) {
 		if err := root.Validate(); err == nil || !strings.Contains(err.Error(), "Inherited is set by Resolve") {
 			t.Errorf("err = %v", err)
 		}
+	}
+}
+
+func TestNumberValues(t *testing.T) {
+	root := &Command{Name: "app", Commands: []*Command{
+		{Name: "level", Operands: Operands{Usage: "ROW LEVEL", Max: 2, Positions: []Position{
+			{Name: "ROW", Value: Value{Kind: Choice, Choices: []string{"1A", "2B"}}},
+			{Name: "LEVEL", Value: Value{Kind: Number, Range: Between(0, 1)}},
+		}}},
+		{Name: "gain", Flags: []Flag{
+			{Name: "db", Value: Value{Kind: Number}},
+			{Name: "boost", Value: Value{Kind: Number, Range: AtLeast(1)}},
+			{Name: "cut", Value: Value{Kind: Number, Range: AtMost(0)}},
+		}},
+	}}
+	if err := root.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if cands, d := root.Complete([]string{"level", "2B", ""}, nil); len(cands) != 0 || d != NoFiles {
+		t.Fatalf("a number offers no candidates and no files: %q %d", values(cands), d)
+	}
+	d := root.Describe()
+	level := d.Command.Commands[0].Operands.Positions[1].Value
+	if level.Kind != "number" || level.Range == nil || *level.Range.Min != 0 || *level.Range.Max != 1 {
+		t.Fatalf("described level = %+v", level)
+	}
+	gain := d.Command.Commands[1].Flags
+	if gain[0].Value.Range != nil {
+		t.Errorf("unbounded number = %+v", gain[0].Value.Range)
+	}
+	if r := gain[1].Value.Range; r == nil || *r.Min != 1 || r.Max != nil {
+		t.Errorf("at least 1 = %+v", r)
+	}
+	if r := gain[2].Value.Range; r == nil || r.Min != nil || *r.Max != 0 {
+		t.Errorf("at most 0 = %+v", r)
+	}
+	// Bounds of 0 are kept, open sides are omitted, and the JSON round-trips.
+	var buf bytes.Buffer
+	if err := root.WriteDescription(&buf); err != nil {
+		t.Fatal(err)
+	}
+	for value, want := range map[*ValueDescription]string{&level: `{"min":0,"max":1}`, gain[1].Value: `{"min":1}`, gain[2].Value: `{"max":0}`} {
+		if got, _ := json.Marshal(value.Range); string(got) != want {
+			t.Errorf("range encodes as %s, want %s", got, want)
+		}
+	}
+	var back Description
+	if err := json.Unmarshal(buf.Bytes(), &back); err != nil || !reflect.DeepEqual(back, d) {
+		t.Fatalf("range does not round-trip: %v", err)
+	}
+	// The description doesn't share bounds with the tree.
+	*d.Command.Commands[1].Flags[1].Value.Range.Min = 99
+	if *root.Commands[1].Flags[1].Value.Range.Min != 1 {
+		t.Error("changing a description changed the tree")
+	}
+
+	nan, inf := math.NaN(), math.Inf(1)
+	for name, v := range map[string]Value{
+		"range on a choice":  {Kind: Choice, Choices: []string{"a"}, Range: AtMost(1)},
+		"empty range":        {Kind: Number, Range: &Range{}},
+		"min above max":      {Kind: Number, Range: Between(2, 1)},
+		"infinite bound":     {Kind: Number, Range: AtLeast(-inf)},
+		"not a number bound": {Kind: Number, Range: &Range{Max: &nan}},
+	} {
+		err := (&Command{Name: "app", Flags: []Flag{{Name: "x", Value: v}}}).Validate()
+		if err == nil || !strings.Contains(err.Error(), "range") {
+			t.Errorf("%s: err = %v", name, err)
+		}
+	}
+	if err := (&Command{Name: "app", Flags: []Flag{{Name: "x", Value: Value{Kind: Number, Range: Between(5, 5)}}}}).Validate(); err != nil {
+		t.Errorf("a single-value range is valid: %v", err)
 	}
 }

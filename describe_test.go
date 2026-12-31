@@ -165,7 +165,7 @@ func TestKindAndRepeatNames(t *testing.T) {
 // The description must not change how the grammar's own types encode.
 func TestGrammarTypesKeepTheirJSONEncoding(t *testing.T) {
 	out, err := json.Marshal(Value{Kind: Choice, Choices: []string{"a"}})
-	if err != nil || string(out) != `{"Kind":3,"Choices":["a"],"Completer":""}` {
+	if err != nil || string(out) != `{"Kind":3,"Choices":["a"],"Completer":"","Range":null}` {
 		t.Fatalf("Value encodes as %s, %v", out, err)
 	}
 	var v Value

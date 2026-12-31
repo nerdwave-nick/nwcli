@@ -50,7 +50,7 @@ func (c *Command) Complete(args []string, completers map[string]Completer) ([]Ca
 	if r.Unknown != "" || node == nil {
 		return nil, NoFiles
 	}
-	s := scan(node, words, r.words)
+	s := scan(node, words, r.words, r.values)
 	ctx := Context{Path: r.Path, Flags: s.flags, Prefix: current, Operands: s.operandWords}
 	switch {
 	case s.pending != nil:
@@ -89,12 +89,17 @@ type scanned struct {
 	afterDash    bool
 }
 
-func scan(node *Command, words []string, skip map[int]bool) scanned {
+// scan reads the words after the command names. skip holds the command
+// names; values holds the words routing consumed as flag values, so the value
+// of a flag that doesn't apply here (one withheld by Without) is not mistaken
+// for an operand.
+func scan(node *Command, words []string, skip, values map[int]bool) scanned {
 	s := scanned{flags: map[string][]string{}}
+	skipValue := -1 // the value word of a flag that doesn't apply here
 	pendingTop := false
 	for i, a := range words {
 		switch {
-		case skip[i]:
+		case skip[i] || i == skipValue:
 			continue
 		case s.pending != nil:
 			if pendingTop {
@@ -114,6 +119,11 @@ func scan(node *Command, words []string, skip map[int]bool) scanned {
 		name, value, hasValue := strings.Cut(strings.TrimPrefix(a, "--"), "=")
 		f, owner, ok := node.Lookup(name)
 		if !ok || !strings.HasPrefix(a, "--") {
+			// Parse never takes a word starting with -- as a value, so such a
+			// word keeps its own meaning (e.g. the -- marker).
+			if values[i+1] && i+1 < len(words) && !strings.HasPrefix(words[i+1], "--") {
+				skipValue = i + 1
+			}
 			continue
 		}
 		switch {

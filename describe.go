@@ -86,9 +86,17 @@ type FlagDescription struct {
 
 // ValueDescription describes a flag value or operands.
 type ValueDescription struct {
-	Kind      string   `json:"kind"` // "free", "path", "dir", "choice" or "dynamic"
-	Choices   []string `json:"choices,omitempty"`
-	Completer string   `json:"completer,omitempty"`
+	Kind      string            `json:"kind"` // "free", "path", "dir", "choice", "dynamic" or "number"
+	Choices   []string          `json:"choices,omitempty"`
+	Completer string            `json:"completer,omitempty"`
+	Range     *RangeDescription `json:"range,omitempty"`
+}
+
+// RangeDescription describes the bounds of a number value. A missing bound
+// leaves that side open.
+type RangeDescription struct {
+	Min *float64 `json:"min,omitempty"`
+	Max *float64 `json:"max,omitempty"`
 }
 
 // Describe returns a Description of c and its whole subtree. Call Validate
@@ -159,13 +167,17 @@ func describeFlag(f Flag) FlagDescription {
 }
 
 func describeValue(v Value) ValueDescription {
-	return ValueDescription{Kind: v.Kind.String(), Choices: append([]string(nil), v.Choices...), Completer: v.Completer}
+	d := ValueDescription{Kind: v.Kind.String(), Choices: append([]string(nil), v.Choices...), Completer: v.Completer}
+	if v.Range != nil {
+		d.Range = &RangeDescription{Min: copyFloat(v.Range.Min), Max: copyFloat(v.Range.Max)}
+	}
+	return d
 }
 
-var kindNames = map[Kind]string{Free: "free", Path: "path", Dir: "dir", Choice: "choice", Dynamic: "dynamic"}
+var kindNames = map[Kind]string{Free: "free", Path: "path", Dir: "dir", Choice: "choice", Dynamic: "dynamic", Number: "number"}
 
 // String returns the kind's name, as used in a Description: "free", "path",
-// "dir", "choice" or "dynamic".
+// "dir", "choice", "dynamic" or "number".
 func (k Kind) String() string {
 	if name, ok := kindNames[k]; ok {
 		return name
@@ -182,4 +194,12 @@ func (r Repeat) String() string {
 		return name
 	}
 	return fmt.Sprintf("Repeat(%d)", int(r))
+}
+
+func copyFloat(f *float64) *float64 {
+	if f == nil {
+		return nil
+	}
+	v := *f
+	return &v
 }

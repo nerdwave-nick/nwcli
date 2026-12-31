@@ -5,6 +5,7 @@ package nwcli
 
 import (
 	"fmt"
+	"math"
 	"strings"
 )
 
@@ -28,6 +29,7 @@ const (
 	Dir                 // a directory
 	Choice              // one of Value.Choices
 	Dynamic             // candidates supplied at completion time by Value.Completer
+	Number              // a number, optionally bounded by Value.Range
 )
 
 // Value describes a flag value or the operands of a command.
@@ -35,7 +37,25 @@ type Value struct {
 	Kind      Kind
 	Choices   []string // Choice: accepted values in display order
 	Completer string   // Dynamic: name of the completer supplying candidates
+	Range     *Range   // Number: the accepted values, or nil for any number
 }
+
+// Range bounds a Number value. Each bound is inclusive and optional: a nil
+// Min or Max leaves that side open, so no bound is ever infinite. Parsing and
+// help don't use it; it informs descriptions, and the program checks values
+// itself. Between, AtLeast and AtMost build ranges.
+type Range struct {
+	Min, Max *float64
+}
+
+// Between returns the range from min to max, both inclusive.
+func Between(min, max float64) *Range { return &Range{Min: &min, Max: &max} }
+
+// AtLeast returns the range of numbers no smaller than min.
+func AtLeast(min float64) *Range { return &Range{Min: &min} }
+
+// AtMost returns the range of numbers no larger than max.
+func AtMost(max float64) *Range { return &Range{Max: &max} }
 
 // Flag describes one --name option of a command.
 type Flag struct {
@@ -236,6 +256,35 @@ func (c *Command) Validate() error {
 		if err != nil {
 			return
 		}
+		// Fields of inherited item flags are not shadowed by Resolve, so a
+		// name they share with another applicable flag could never be reached.
+		applicable := map[string]string{}
+		c.Resolve(path...).EachFlag(func(f Flag, owner *Flag) {
+			if err != nil {
+				return
+			}
+			what := "--" + f.Name
+			if owner != nil {
+				what = "field --" + f.Name + " of --" + owner.Name
+			}
+			if f.Inherited || owner != nil && owner.Inherited {
+				what += " (inherited)"
+			}
+			if other, dup := applicable[f.Name]; dup {
+				hint := "rename one"
+				if owner != nil && owner.Inherited {
+					hint += " or withhold --" + owner.Name + " with Without"
+				} else if f.Inherited {
+					hint += " or withhold --" + f.Name + " with Without"
+				}
+				fail("%s collides with %s; %s", what, other, hint)
+				return
+			}
+			applicable[f.Name] = what
+		})
+		if err != nil {
+			return
+		}
 		o := cmd.Operands
 		switch {
 		case (o.Max == 0) != (o.Usage == "") || o.Max < Unlimited:
@@ -269,6 +318,14 @@ func checkValue(where string, v Value) error {
 		return fmt.Errorf("%s: choices without Choice kind", where)
 	case (v.Kind == Dynamic) != (v.Completer != ""):
 		return fmt.Errorf("%s: a completer is required exactly for Dynamic values", where)
+	case v.Range != nil && v.Kind != Number:
+		return fmt.Errorf("%s: a range without Number kind", where)
+	case v.Range != nil && v.Range.Min == nil && v.Range.Max == nil:
+		return fmt.Errorf("%s: a range needs Min, Max or both", where)
+	case v.Range != nil && (v.Range.Min != nil && !finite(*v.Range.Min) || v.Range.Max != nil && !finite(*v.Range.Max)):
+		return fmt.Errorf("%s: range bounds must be finite numbers; leave a side open instead", where)
+	case v.Range != nil && v.Range.Min != nil && v.Range.Max != nil && *v.Range.Min > *v.Range.Max:
+		return fmt.Errorf("%s: range needs Min <= Max", where)
 	}
 	return nil
 }
@@ -294,3 +351,5 @@ func (c *Command) ExpandShort(arg string) string {
 	})
 	return out
 }
+
+func finite(f float64) bool { return !math.IsNaN(f) && !math.IsInf(f, 0) }
