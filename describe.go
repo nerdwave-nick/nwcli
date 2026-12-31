@@ -42,10 +42,18 @@ type CommandDescription struct {
 
 // OperandsDescription describes a command's positional arguments.
 type OperandsDescription struct {
-	Usage     string           `json:"usage"`
-	Max       int              `json:"max"` // Unlimited (-1) for any number
-	Value     ValueDescription `json:"value"`
-	Conflicts []string         `json:"conflicts,omitempty"`
+	Usage string `json:"usage"`
+	Max   int    `json:"max"` // Unlimited (-1) for any number
+	// Value describes the operands without a position of their own.
+	Value     ValueDescription      `json:"value"`
+	Positions []PositionDescription `json:"positions,omitempty"`
+	Conflicts []string              `json:"conflicts,omitempty"`
+}
+
+// PositionDescription describes one positional operand.
+type PositionDescription struct {
+	Name  string           `json:"name"`
+	Value ValueDescription `json:"value"`
 }
 
 // FlagDescription describes one flag.
@@ -99,6 +107,9 @@ func (c *Command) describe(root *Command, path []string) CommandDescription {
 			Max:       o.Max,
 			Value:     describeValue(o.Value),
 			Conflicts: append([]string(nil), o.Conflicts...),
+		}
+		for _, p := range o.Positions {
+			d.Operands.Positions = append(d.Operands.Positions, PositionDescription{Name: p.Name, Value: describeValue(p.Value)})
 		}
 	}
 	for _, f := range node.Flags {

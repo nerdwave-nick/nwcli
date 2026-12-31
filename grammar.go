@@ -63,10 +63,30 @@ const Unlimited = -1
 type Operands struct {
 	Usage string // e.g. "REF..." or "[REF]"; empty when Max is 0
 	Max   int    // maximum count, or Unlimited
+	// Value describes every operand without a position of its own: all of
+	// them when Positions is empty, otherwise those after the last position.
 	Value Value
+	// Positions types operands one at a time: the first operand is described
+	// by Positions[0], the second by Positions[1], and so on. Use it when
+	// operands mean different things, as in "set ROW STATE".
+	Positions []Position
 	// Conflicts names flags that replace the operands, such as --all; once
 	// one is given, no operands are offered.
 	Conflicts []string
+}
+
+// Position describes one positional operand.
+type Position struct {
+	Name  string // what the operand is, e.g. "ROW"; shown in descriptions
+	Value Value
+}
+
+// ValueAt returns the description of the operand at index i (from 0).
+func (o Operands) ValueAt(i int) Value {
+	if i >= 0 && i < len(o.Positions) {
+		return o.Positions[i].Value
+	}
+	return o.Value
 }
 
 // Command is a node of a command tree. A command with subcommands is a group.
@@ -213,11 +233,25 @@ func (c *Command) Validate() error {
 		if err != nil {
 			return
 		}
-		if o := cmd.Operands; (o.Max == 0) != (o.Usage == "") || o.Max < Unlimited {
+		o := cmd.Operands
+		switch {
+		case (o.Max == 0) != (o.Usage == "") || o.Max < Unlimited:
 			fail("operands need a usage exactly when Max is not 0")
 			return
+		case o.Max != Unlimited && len(o.Positions) > o.Max:
+			fail("%d operand positions but at most %d operands", len(o.Positions), o.Max)
+			return
 		}
-		err = checkValue(where+": operands", cmd.Operands.Value)
+		for i, p := range o.Positions {
+			if p.Name == "" {
+				fail("operand position %d needs a name", i+1)
+				return
+			}
+			if err = checkValue(fmt.Sprintf("%s: operand %s", where, p.Name), p.Value); err != nil {
+				return
+			}
+		}
+		err = checkValue(where+": operands", o.Value)
 	})
 	return err
 }

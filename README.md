@@ -50,6 +50,18 @@ func main() {
 }
 ```
 
+Operands can be typed one position at a time when they mean different
+things. Completion then offers the right candidates for each position, and a
+dynamic completer sees the operands given before the one it completes
+(`Context.Operands`):
+
+```go
+{Name: "set", Operands: nwcli.Operands{Usage: "ROW STATE", Max: 2, Positions: []nwcli.Position{
+	{Name: "ROW", Value: nwcli.Value{Kind: nwcli.Dynamic, Completer: "rows"}},
+	{Name: "STATE", Value: nwcli.Value{Kind: nwcli.Choice, Choices: []string{"on", "off"}}},
+}}}
+```
+
 Shell completion: serve `app.Complete(words, completers)` through
 `nwcli.WriteCompletion` under a hidden command such as `__complete`, and print
 the shell script with `nwcli.WriteScript(w, "bash", "app", "__complete")`.
@@ -91,6 +103,8 @@ The details:
 - Value kinds and repeat modes appear as words.
 - Dynamic values name their completer. A reader asks the program itself for
   those candidates, through its completion command.
+- Typed operand positions appear under `operands.positions`, each with its
+  name and value.
 - `"nwcli"` is the format version.
 - The implicit `-h`/`--help` and the root's `help` command are not listed.
 

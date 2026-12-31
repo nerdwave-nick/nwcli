@@ -1,0 +1,155 @@
+package nwcli
+
+import (
+	"reflect"
+	"strings"
+	"testing"
+)
+
+// mixer has a command whose operands mean different things: a row, then a
+// state for it.
+func mixer(seen *Context) (*Command, map[string]Completer) {
+	root := &Command{Name: "mixer", Commands: []*Command{
+		{Name: "mute", Commands: []*Command{
+			{Name: "set", Operands: Operands{
+				Usage: "ROW STATE",
+				Max:   2,
+				Positions: []Position{
+					{Name: "ROW", Value: Value{Kind: Dynamic, Completer: "rows"}},
+					{Name: "STATE", Value: Value{Kind: Choice, Choices: []string{"on", "off"}}},
+				},
+			}},
+			{Name: "attach", Operands: Operands{
+				Usage:     "ROW FILE...",
+				Max:       Unlimited,
+				Positions: []Position{{Name: "ROW", Value: Value{Kind: Dynamic, Completer: "rows"}}},
+				Value:     Value{Kind: Path},
+			}},
+			{Name: "say", Operands: Operands{
+				Usage:     "TEXT",
+				Max:       1,
+				Positions: []Position{{Name: "TEXT", Value: Value{Kind: Free}}},
+			}},
+		}},
+	}}
+	completers := map[string]Completer{
+		"rows": func(ctx Context) ([]Candidate, Directive) {
+			*seen = ctx
+			return []Candidate{{Value: "mic", Description: "Microphone row"}, {Value: "2B"}}, NoFiles
+		},
+	}
+	return root, completers
+}
+
+func TestOperandsValueAt(t *testing.T) {
+	o := Operands{Value: Value{Kind: Path}, Positions: []Position{{Name: "A", Value: Value{Kind: Dir}}}}
+	if o.ValueAt(0).Kind != Dir || o.ValueAt(1).Kind != Path || o.ValueAt(-1).Kind != Path {
+		t.Fatalf("ValueAt = %v %v %v", o.ValueAt(0).Kind, o.ValueAt(1).Kind, o.ValueAt(-1).Kind)
+	}
+	if (Operands{Value: Value{Kind: Choice}}).ValueAt(3).Kind != Choice {
+		t.Fatal("without positions every operand takes Value")
+	}
+}
+
+func TestCompleteOperandsByPosition(t *testing.T) {
+	var seen Context
+	root, completers := mixer(&seen)
+	if err := root.Validate(); err != nil {
+		t.Fatal(err)
+	}
+
+	cands, d := root.Complete([]string{"mute", "set", ""}, completers)
+	if values(cands) != "mic,2B" || d != NoFiles || len(seen.Operands) != 0 {
+		t.Fatalf("first position: %q %d, operands %v", values(cands), d, seen.Operands)
+	}
+	cands, _ = root.Complete([]string{"mute", "set", "mic", ""}, completers)
+	if values(cands) != "on,off" {
+		t.Fatalf("second position: %q", values(cands))
+	}
+	cands, _ = root.Complete([]string{"mute", "set", "mic", "o"}, completers)
+	if values(cands) != "on,off" {
+		t.Fatalf("second position with prefix: %q", values(cands))
+	}
+	if cands, _ := root.Complete([]string{"mute", "set", "mic", "on", ""}, completers); len(cands) != 0 {
+		t.Fatalf("beyond Max: %q", values(cands))
+	}
+
+	// Operands after the last position take Value; completers see the
+	// operands given so far.
+	if cands, _ := root.Complete([]string{"mute", "attach", ""}, completers); values(cands) != "mic,2B" {
+		t.Fatalf("attach first operand: %q", values(cands))
+	}
+	for _, args := range [][]string{{"mute", "attach", "mic", "no"}, {"mute", "attach", "mic", "a.wav", "b"}} {
+		if cands, d := root.Complete(args, completers); len(cands) != 0 || d != Files {
+			t.Fatalf("%v: operands after the positions must take Value (Path): %q %d", args, values(cands), d)
+		}
+	}
+}
+
+func TestCompleterSeesEarlierOperands(t *testing.T) {
+	var seen Context
+	root := &Command{Name: "app", Operands: Operands{
+		Usage: "A B", Max: 2,
+		Positions: []Position{
+			{Name: "A", Value: Value{Kind: Free}},
+			{Name: "B", Value: Value{Kind: Dynamic, Completer: "b"}},
+		},
+	}}
+	completers := map[string]Completer{"b": func(ctx Context) ([]Candidate, Directive) {
+		seen = ctx
+		return nil, NoFiles
+	}}
+	root.Complete([]string{"first", "--", "x"}, completers)
+	if !reflect.DeepEqual(seen.Operands, []string{"first"}) || seen.Prefix != "x" {
+		t.Fatalf("context = %+v", seen)
+	}
+}
+
+func TestHelpWordFollowsTheFirstPosition(t *testing.T) {
+	var seen Context
+	root, _ := mixer(&seen)
+	// "say" takes free text first, so "help" is an operand there ...
+	if r := root.Route([]string{"mute", "say", "help"}); r.Help {
+		t.Fatal("help must be an operand where the first position is free text")
+	}
+	// ... while "set" takes a row first, so "help" asks for help.
+	if r := root.Route([]string{"mute", "set", "help"}); !r.Help {
+		t.Fatal("help must ask for help where the first position is not free text")
+	}
+}
+
+func TestValidatePositions(t *testing.T) {
+	for name, tc := range map[string]struct {
+		o    Operands
+		want string
+	}{
+		"more positions than operands": {Operands{Usage: "A", Max: 1, Positions: []Position{{Name: "A"}, {Name: "B"}}}, "2 operand positions but at most 1"},
+		"unnamed position":             {Operands{Usage: "A", Max: 1, Positions: []Position{{}}}, "operand position 1 needs a name"},
+		"bad position value":           {Operands{Usage: "A", Max: 1, Positions: []Position{{Name: "A", Value: Value{Kind: Choice}}}}, "operand A: choice without choices"},
+	} {
+		err := (&Command{Name: "app", Operands: tc.o}).Validate()
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: err = %v, want %q", name, err, tc.want)
+		}
+	}
+	unlimited := &Command{Name: "app", Operands: Operands{Usage: "A B...", Max: Unlimited, Positions: []Position{{Name: "A"}, {Name: "B"}, {Name: "C"}}}}
+	if err := unlimited.Validate(); err != nil {
+		t.Fatalf("unlimited operands allow any number of positions: %v", err)
+	}
+}
+
+func TestDescribePositions(t *testing.T) {
+	var seen Context
+	root, _ := mixer(&seen)
+	set := root.Describe().Command.Commands[0].Commands[0]
+	if set.Operands == nil || len(set.Operands.Positions) != 2 {
+		t.Fatalf("set operands = %+v", set.Operands)
+	}
+	row, state := set.Operands.Positions[0], set.Operands.Positions[1]
+	if row.Name != "ROW" || row.Value.Kind != Dynamic || row.Value.Completer != "rows" {
+		t.Fatalf("ROW = %+v", row)
+	}
+	if state.Name != "STATE" || state.Value.Kind != Choice || !reflect.DeepEqual(state.Value.Choices, []string{"on", "off"}) {
+		t.Fatalf("STATE = %+v", state)
+	}
+}
