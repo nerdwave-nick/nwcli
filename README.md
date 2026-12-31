@@ -106,8 +106,8 @@ The details:
   those candidates, through its completion command. The program chooses that
   command's name, so the description doesn't contain it.
 - `number` values may carry a `range` with an inclusive `min`, `max` or
-  both. A missing side is open. Parsing doesn't enforce it; the program
-  checks values itself.
+  both (a missing side is open) and an optional `step`, counted from `min`.
+  Parsing doesn't enforce it; the program checks values itself.
 - Typed operand positions appear under `operands.positions`, each with its
   name and value. `operands.value` describes operands without a position, and
   is omitted when every allowed operand has one.

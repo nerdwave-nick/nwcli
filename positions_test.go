@@ -239,3 +239,42 @@ func TestNumberValues(t *testing.T) {
 		t.Errorf("a single-value range is valid: %v", err)
 	}
 }
+
+func TestRangeSteps(t *testing.T) {
+	presets := Value{Kind: Number, Range: Between(0, 999).Every(1)}
+	root := &Command{Name: "app", Flags: []Flag{
+		{Name: "preset", Value: presets},
+		{Name: "even", Value: Value{Kind: Number, Range: (*Range)(nil).Every(2)}},
+		{Name: "down", Value: Value{Kind: Number, Range: AtMost(0).Every(0.5)}},
+	}}
+	if err := root.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	flags := root.Describe().Command.Flags
+	for i, want := range []string{`{"min":0,"max":999,"step":1}`, `{"step":2}`, `{"max":0,"step":0.5}`} {
+		if got, _ := json.Marshal(flags[i].Value.Range); string(got) != want {
+			t.Errorf("--%s range = %s, want %s", flags[i].Name, got, want)
+		}
+	}
+	// Every copies: the original range keeps no step.
+	base := Between(0, 10)
+	if stepped := base.Every(1); base.Step != nil || *stepped.Step != 1 || *stepped.Max != 10 {
+		t.Fatal("Every must return a stepped copy")
+	}
+	nan, inf := math.NaN(), math.Inf(1)
+	zero, negative := 0.0, -1.0
+	for name, r := range map[string]*Range{
+		"zero step":              Between(0, 1).Every(zero),
+		"negative step":          Between(0, 1).Every(negative),
+		"infinite step":          AtLeast(0).Every(inf),
+		"not a number step":      AtLeast(0).Every(nan),
+		"step beyond the range":  Between(0, 1).Every(2),
+		"step on a single value": Between(5, 5).Every(1),
+		"empty range":            {},
+	} {
+		err := (&Command{Name: "app", Flags: []Flag{{Name: "x", Value: Value{Kind: Number, Range: r}}}}).Validate()
+		if err == nil || !strings.Contains(err.Error(), "range") {
+			t.Errorf("%s: err = %v", name, err)
+		}
+	}
+}

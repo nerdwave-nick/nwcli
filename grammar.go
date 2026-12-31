@@ -41,11 +41,15 @@ type Value struct {
 }
 
 // Range bounds a Number value. Each bound is inclusive and optional: a nil
-// Min or Max leaves that side open, so no bound is ever infinite. Parsing and
-// help don't use it; it informs descriptions, and the program checks values
-// itself. Between, AtLeast and AtMost build ranges.
+// Min or Max leaves that side open, so no bound is ever infinite. An optional
+// Step allows only every Step-th value, counted from Min (from Max when only
+// Max is set, from 0 when neither is), for ranges too large for a Choice.
+// Parsing and help don't use it; it informs descriptions, and the program
+// checks values itself. Between, AtLeast and AtMost build ranges, and Every
+// adds a step.
 type Range struct {
 	Min, Max *float64
+	Step     *float64
 }
 
 // Between returns the range from min to max, both inclusive.
@@ -56,6 +60,16 @@ func AtLeast(min float64) *Range { return &Range{Min: &min} }
 
 // AtMost returns the range of numbers no larger than max.
 func AtMost(max float64) *Range { return &Range{Max: &max} }
+
+// Every returns a copy of r that allows only every step-th value, e.g.
+// Between(0, 1000).Every(5). A nil r means no bounds.
+func (r *Range) Every(step float64) *Range {
+	out := Range{Step: &step}
+	if r != nil {
+		out.Min, out.Max = r.Min, r.Max
+	}
+	return &out
+}
 
 // Flag describes one --name option of a command.
 type Flag struct {
@@ -320,12 +334,8 @@ func checkValue(where string, v Value) error {
 		return fmt.Errorf("%s: a completer is required exactly for Dynamic values", where)
 	case v.Range != nil && v.Kind != Number:
 		return fmt.Errorf("%s: a range without Number kind", where)
-	case v.Range != nil && v.Range.Min == nil && v.Range.Max == nil:
-		return fmt.Errorf("%s: a range needs Min, Max or both", where)
-	case v.Range != nil && (v.Range.Min != nil && !finite(*v.Range.Min) || v.Range.Max != nil && !finite(*v.Range.Max)):
-		return fmt.Errorf("%s: range bounds must be finite numbers; leave a side open instead", where)
-	case v.Range != nil && v.Range.Min != nil && v.Range.Max != nil && *v.Range.Min > *v.Range.Max:
-		return fmt.Errorf("%s: range needs Min <= Max", where)
+	case v.Range != nil:
+		return checkRange(where, *v.Range)
 	}
 	return nil
 }
@@ -353,3 +363,24 @@ func (c *Command) ExpandShort(arg string) string {
 }
 
 func finite(f float64) bool { return !math.IsNaN(f) && !math.IsInf(f, 0) }
+
+func checkRange(where string, r Range) error {
+	both := r.Min != nil && r.Max != nil
+	switch {
+	case r.Min == nil && r.Max == nil && r.Step == nil:
+		return fmt.Errorf("%s: an empty range; give Min, Max or Step", where)
+	case r.Min != nil && !finite(*r.Min) || r.Max != nil && !finite(*r.Max):
+		return fmt.Errorf("%s: range bounds must be finite numbers; leave a side open instead", where)
+	case both && *r.Min > *r.Max:
+		return fmt.Errorf("%s: range needs Min <= Max", where)
+	case r.Step == nil:
+		return nil
+	case !finite(*r.Step) || *r.Step <= 0:
+		return fmt.Errorf("%s: a range step must be a finite number above 0", where)
+	case both && *r.Min == *r.Max:
+		return fmt.Errorf("%s: a single-value range takes no step", where)
+	case both && *r.Step > *r.Max-*r.Min:
+		return fmt.Errorf("%s: a range step must not exceed Max-Min", where)
+	}
+	return nil
+}
