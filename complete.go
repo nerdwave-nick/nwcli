@@ -22,11 +22,15 @@ const (
 )
 
 // Context describes the position a dynamic completer completes: the command,
-// the invocation-wide flags given so far, and the word being completed.
+// the invocation-wide flags given so far, the operands before the one being
+// completed, and the word being completed.
 type Context struct {
 	Path   []string
 	Flags  map[string][]string
 	Prefix string
+	// Operands are the operands given before the one being completed, so a
+	// completer can depend on them, e.g. offer the states of a chosen row.
+	Operands []string
 }
 
 // Completer supplies candidates for a Dynamic value, named by Value.Completer.
@@ -47,7 +51,7 @@ func (c *Command) Complete(args []string, completers map[string]Completer) ([]Ca
 		return nil, NoFiles
 	}
 	s := scan(node, words, r.words)
-	ctx := Context{Path: r.Path, Flags: s.flags, Prefix: current}
+	ctx := Context{Path: r.Path, Flags: s.flags, Prefix: current, Operands: s.operandWords}
 	switch {
 	case s.pending != nil:
 		return completeValue(s.pending.Value, ctx, completers)
@@ -72,16 +76,17 @@ func (c *Command) Complete(args []string, completers map[string]Completer) ([]Ca
 			return nil, NoFiles
 		}
 	}
-	return completeValue(node.Operands.Value, ctx, completers)
+	return completeValue(node.Operands.ValueAt(s.operands), ctx, completers)
 }
 
 // scanned is what the words before the completed one establish.
 type scanned struct {
-	flags     map[string][]string // invocation-wide flags and their values
-	item      map[string]int      // fields given for the current item
-	operands  int
-	pending   *Flag // a value flag still waiting for its value
-	afterDash bool
+	flags        map[string][]string // invocation-wide flags and their values
+	item         map[string]int      // fields given for the current item
+	operands     int
+	operandWords []string
+	pending      *Flag // a value flag still waiting for its value
+	afterDash    bool
 }
 
 func scan(node *Command, words []string, skip map[int]bool) scanned {
@@ -99,6 +104,7 @@ func scan(node *Command, words []string, skip map[int]bool) scanned {
 			continue
 		case s.afterDash || len(a) < 2 || a[0] != '-':
 			s.operands++
+			s.operandWords = append(s.operandWords, a)
 			continue
 		case a == "--":
 			s.afterDash = true

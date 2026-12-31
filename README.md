@@ -50,9 +50,70 @@ func main() {
 }
 ```
 
+Operands can be typed one position at a time when they mean different
+things. Completion then offers the right candidates for each position, and a
+dynamic completer sees the operands given before the one it completes
+(`Context.Operands`):
+
+```go
+{Name: "set", Operands: nwcli.Operands{Usage: "ROW STATE", Max: 2, Positions: []nwcli.Position{
+	{Name: "ROW", Value: nwcli.Value{Kind: nwcli.Dynamic, Completer: "rows"}},
+	{Name: "STATE", Value: nwcli.Value{Kind: nwcli.Choice, Choices: []string{"on", "off"}}},
+}}}
+```
+
 Shell completion: serve `app.Complete(words, completers)` through
 `nwcli.WriteCompletion` under a hidden command such as `__complete`, and print
 the shell script with `nwcli.WriteScript(w, "bash", "app", "__complete")`.
+
+## Machine-readable description
+
+`app.Describe()` returns a `Description` of the whole tree, and
+`app.WriteDescription(w)` writes it as JSON, for other programs (launchers,
+assistants, documentation generators) that want to offer completion, help or
+an interface for a tool without parsing its help text:
+
+```json
+{
+  "nwcli": 1,
+  "command": {
+    "name": "app",
+    "summary": "Do things",
+    "commands": [
+      {
+        "name": "create",
+        "summary": "Create items",
+        "path": ["create"],
+        "flags": [
+          {"name": "item", "usage": "Item TITLE", "placeholder": "TITLE",
+           "value": {"kind": "free"}, "repeat": "once",
+           "fields": [{"name": "note", "usage": "Item NOTE", "placeholder": "NOTE",
+                       "value": {"kind": "free"}, "repeat": "once"}]}
+        ]
+      }
+    ]
+  }
+}
+```
+
+The details:
+- Every command lists the flags that apply to it, its own first, then the
+  inherited ones, which are marked `"inherited": true`. `Without` is already
+  applied.
+- Value kinds and repeat modes appear as words. Encoding the grammar's own
+  types (`Value`, `Flag`, …) is unchanged.
+- Dynamic values name their completer. A reader asks the program itself for
+  those candidates, through its completion command. The program chooses that
+  command's name, so the description doesn't contain it.
+- Typed operand positions appear under `operands.positions`, each with its
+  name and value. `operands.value` describes operands without a position, and
+  is omitted when every allowed operand has one.
+- `"nwcli"` is the format version. It changes only when existing readers
+  would misread a description, so readers ignore unknown fields and treat an
+  unknown kind as `free`.
+- What every nwcli program accepts implicitly is not listed: `-h`/`--help`,
+  the root's `help` command, and a bare `help` wherever a command's first
+  operand is not free text.
 
 ## Provenance
 

@@ -84,7 +84,7 @@ func (c *Command) Route(argv []string) Route {
 			current = c.Resolve(r.Path...)
 		case a == "help" && node == c && len(r.Path) == 0 && !r.Help:
 			r.Help, r.words[i], topic = true, true, true // the help command: the names after it select the topic
-		case a == "help" && node != c && !(node.Operands.Max != 0 && node.Operands.Value.Kind == Free):
+		case a == "help" && node != c && !(node.Operands.Max != 0 && node.Operands.ValueAt(0).Kind == Free):
 			r.Help, r.words[i], inPath = true, true, false
 		default:
 			if (len(node.Commands) > 0 || topic) && r.Unknown == "" {
