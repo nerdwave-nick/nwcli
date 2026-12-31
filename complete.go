@@ -50,7 +50,7 @@ func (c *Command) Complete(args []string, completers map[string]Completer) ([]Ca
 	if r.Unknown != "" || node == nil {
 		return nil, NoFiles
 	}
-	s := scan(node, words, r.words)
+	s := scan(node, words, r.words, r.values)
 	ctx := Context{Path: r.Path, Flags: s.flags, Prefix: current, Operands: s.operandWords}
 	switch {
 	case s.pending != nil:
@@ -89,7 +89,11 @@ type scanned struct {
 	afterDash    bool
 }
 
-func scan(node *Command, words []string, skip map[int]bool) scanned {
+// scan reads the words after the command names. skip holds the command
+// names; values holds the words routing consumed as flag values, so the value
+// of a flag that doesn't apply here (one withheld by Without) is not mistaken
+// for an operand.
+func scan(node *Command, words []string, skip, values map[int]bool) scanned {
 	s := scanned{flags: map[string][]string{}}
 	pendingTop := false
 	for i, a := range words {
@@ -114,6 +118,9 @@ func scan(node *Command, words []string, skip map[int]bool) scanned {
 		name, value, hasValue := strings.Cut(strings.TrimPrefix(a, "--"), "=")
 		f, owner, ok := node.Lookup(name)
 		if !ok || !strings.HasPrefix(a, "--") {
+			if !hasValue && values[i+1] {
+				skip = withSkipped(skip, i+1)
+			}
 			continue
 		}
 		switch {
@@ -245,4 +252,15 @@ func WriteCompletion(w io.Writer, cands []Candidate, d Directive, descriptions b
 	}
 	fmt.Fprintf(&b, ":%d\n", d)
 	io.WriteString(w, b.String())
+}
+
+// withSkipped returns skip with index i added, without changing the caller's
+// map.
+func withSkipped(skip map[int]bool, i int) map[int]bool {
+	out := make(map[int]bool, len(skip)+1)
+	for k, v := range skip {
+		out[k] = v
+	}
+	out[i] = true
+	return out
 }

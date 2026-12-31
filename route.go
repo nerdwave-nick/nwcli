@@ -50,10 +50,11 @@ type Route struct {
 	Help    bool
 	Unknown string // a word naming no subcommand where one was required
 	words   map[int]bool
+	values  map[int]bool // words consumed as the value of a flag
 }
 
 func (c *Command) Route(argv []string) Route {
-	r := Route{words: map[int]bool{}}
+	r := Route{words: map[int]bool{}, values: map[int]bool{}}
 	node, current, inPath, topic := c, c.Resolve(), true, false
 	for i := 0; i < len(argv); i++ {
 		a := argv[i]
@@ -72,6 +73,7 @@ func (c *Command) Route(argv []string) Route {
 			}
 			if f, ok := current.Flag(name); ok && !f.Switch || !ok && node.declaresValue(name) {
 				i++
+				r.values[i] = true
 			}
 			continue
 		}

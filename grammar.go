@@ -236,6 +236,29 @@ func (c *Command) Validate() error {
 		if err != nil {
 			return
 		}
+		// Fields of inherited item flags are not shadowed by Resolve, so a
+		// name they share with another applicable flag could never be reached.
+		applicable := map[string]string{}
+		c.Resolve(path...).EachFlag(func(f Flag, owner *Flag) {
+			if err != nil {
+				return
+			}
+			what := "--" + f.Name
+			if owner != nil {
+				what = "field --" + f.Name + " of --" + owner.Name
+			}
+			if f.Inherited || owner != nil && owner.Inherited {
+				what += " (inherited)"
+			}
+			if other, dup := applicable[f.Name]; dup {
+				fail("%s collides with %s; rename one or withhold the inherited flag with Without", what, other)
+				return
+			}
+			applicable[f.Name] = what
+		})
+		if err != nil {
+			return
+		}
 		o := cmd.Operands
 		switch {
 		case (o.Max == 0) != (o.Usage == "") || o.Max < Unlimited:
