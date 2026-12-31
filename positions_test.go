@@ -124,7 +124,8 @@ func TestValidatePositions(t *testing.T) {
 		want string
 	}{
 		"more positions than operands": {Operands{Usage: "A", Max: 1, Positions: []Position{{Name: "A"}, {Name: "B"}}}, "2 operand positions but at most 1"},
-		"unnamed position":             {Operands{Usage: "A", Max: 1, Positions: []Position{{}}}, "operand position 1 needs a name"},
+		"unnamed position":             {Operands{Usage: "A", Max: 1, Positions: []Position{{}}}, "operand position 1 needs a name of its own"},
+		"duplicate position name":      {Operands{Usage: "A B", Max: 2, Positions: []Position{{Name: "A"}, {Name: "A"}}}, "operand position 2 needs a name of its own"},
 		"bad position value":           {Operands{Usage: "A", Max: 1, Positions: []Position{{Name: "A", Value: Value{Kind: Choice}}}}, "operand A: choice without choices"},
 	} {
 		err := (&Command{Name: "app", Operands: tc.o}).Validate()
@@ -146,10 +147,21 @@ func TestDescribePositions(t *testing.T) {
 		t.Fatalf("set operands = %+v", set.Operands)
 	}
 	row, state := set.Operands.Positions[0], set.Operands.Positions[1]
-	if row.Name != "ROW" || row.Value.Kind != Dynamic || row.Value.Completer != "rows" {
+	if row.Name != "ROW" || row.Value.Kind != "dynamic" || row.Value.Completer != "rows" {
 		t.Fatalf("ROW = %+v", row)
 	}
-	if state.Name != "STATE" || state.Value.Kind != Choice || !reflect.DeepEqual(state.Value.Choices, []string{"on", "off"}) {
+	if state.Name != "STATE" || state.Value.Kind != "choice" || !reflect.DeepEqual(state.Value.Choices, []string{"on", "off"}) {
 		t.Fatalf("STATE = %+v", state)
+	}
+}
+
+func TestValidateRejectsDeclaredInherited(t *testing.T) {
+	for _, root := range []*Command{
+		{Name: "app", Flags: []Flag{{Name: "x", Switch: true, Inherited: true}}},
+		{Name: "app", Flags: []Flag{{Name: "item", Fields: []Flag{{Name: "note", Inherited: true}}}}},
+	} {
+		if err := root.Validate(); err == nil || !strings.Contains(err.Error(), "Inherited is set by Resolve") {
+			t.Errorf("err = %v", err)
+		}
 	}
 }

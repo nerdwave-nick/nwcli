@@ -6,8 +6,11 @@ import (
 	"io"
 )
 
-// DescriptionFormat is the version of the Description layout. It changes
-// only when a change would break existing readers.
+// DescriptionFormat is the version of the Description layout. It changes only
+// when existing readers would misread a description: a field removed, renamed
+// or changed in meaning. Adding fields or value kinds does not change it, so
+// readers must ignore unknown fields and treat an unknown kind as "free". A
+// reader that meets a higher format than it knows should not trust the rest.
 const DescriptionFormat = 1
 
 // Description is a machine-readable snapshot of a command tree, for other
@@ -16,8 +19,11 @@ const DescriptionFormat = 1
 // kinds and repeat modes are words, and every command lists the flags that
 // apply to it, including inherited ones.
 //
-// The implicit -h/--help flag of every command and the root's help command
-// are not listed; every nwcli program accepts them.
+// Implicit parts of every nwcli program are not listed: the -h/--help flag of
+// every command, the root's help command, and the bare help word, which asks
+// for help wherever a command's first operand is not free text. Nor is the
+// program's completion command: the program chooses its name (lexmechanic
+// helpers use __complete).
 type Description struct {
 	Format  int                `json:"nwcli"`
 	Command CommandDescription `json:"command"`
@@ -26,8 +32,10 @@ type Description struct {
 // CommandDescription describes one command and, recursively, its
 // subcommands.
 type CommandDescription struct {
-	Name        string `json:"name"`
-	Summary     string `json:"summary,omitempty"`
+	Name    string `json:"name"`
+	Summary string `json:"summary,omitempty"`
+	// Description is the command's help text as declared. Unlike help pages,
+	// it does not fall back to Summary.
 	Description string `json:"description,omitempty"`
 	Example     string `json:"example,omitempty"`
 	// Path is the command's position below the root, empty for the root
@@ -44,8 +52,10 @@ type CommandDescription struct {
 type OperandsDescription struct {
 	Usage string `json:"usage"`
 	Max   int    `json:"max"` // Unlimited (-1) for any number
-	// Value describes the operands without a position of their own.
-	Value     ValueDescription      `json:"value"`
+	// Value describes the operands without a position of their own. It is
+	// omitted when there can be none: when every allowed operand has a
+	// position.
+	Value     *ValueDescription     `json:"value,omitempty"`
 	Positions []PositionDescription `json:"positions,omitempty"`
 	Conflicts []string              `json:"conflicts,omitempty"`
 }
@@ -67,14 +77,16 @@ type FlagDescription struct {
 	Placeholder string            `json:"placeholder,omitempty"`
 	Switch      bool              `json:"switch,omitempty"`
 	Value       *ValueDescription `json:"value,omitempty"` // nil for switches
-	Repeat      Repeat            `json:"repeat"`
+	Repeat      string            `json:"repeat"`          // "once" or "many"
 	Fields      []FlagDescription `json:"fields,omitempty"`
-	Inherited   bool              `json:"inherited,omitempty"`
+	// Inherited marks a top-level flag declared by an ancestor. The fields
+	// of an inherited item flag are not marked themselves.
+	Inherited bool `json:"inherited,omitempty"`
 }
 
 // ValueDescription describes a flag value or operands.
 type ValueDescription struct {
-	Kind      Kind     `json:"kind"`
+	Kind      string   `json:"kind"` // "free", "path", "dir", "choice" or "dynamic"
 	Choices   []string `json:"choices,omitempty"`
 	Completer string   `json:"completer,omitempty"`
 }
@@ -82,17 +94,18 @@ type ValueDescription struct {
 // Describe returns a Description of c and its whole subtree. Call Validate
 // first: Describe reports the tree as declared, consistent or not.
 func (c *Command) Describe() Description {
-	return Description{Format: DescriptionFormat, Command: c.describe(c, nil)}
+	return Description{Format: DescriptionFormat, Command: describeCommand(c, nil)}
 }
 
-// WriteDescription writes c's Description as indented JSON.
+// WriteDescription writes c's Description as indented JSON. It fails only
+// when writing fails.
 func (c *Command) WriteDescription(w io.Writer) error {
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
 	return enc.Encode(c.Describe())
 }
 
-func (c *Command) describe(root *Command, path []string) CommandDescription {
+func describeCommand(root *Command, path []string) CommandDescription {
 	node := root.Resolve(path...)
 	d := CommandDescription{
 		Name:        node.Name,
@@ -105,8 +118,11 @@ func (c *Command) describe(root *Command, path []string) CommandDescription {
 		d.Operands = &OperandsDescription{
 			Usage:     o.Usage,
 			Max:       o.Max,
-			Value:     describeValue(o.Value),
 			Conflicts: append([]string(nil), o.Conflicts...),
+		}
+		if o.Max == Unlimited || o.Max > len(o.Positions) {
+			v := describeValue(o.Value)
+			d.Operands.Value = &v
 		}
 		for _, p := range o.Positions {
 			d.Operands.Positions = append(d.Operands.Positions, PositionDescription{Name: p.Name, Value: describeValue(p.Value)})
@@ -116,7 +132,7 @@ func (c *Command) describe(root *Command, path []string) CommandDescription {
 		d.Flags = append(d.Flags, describeFlag(f))
 	}
 	for _, child := range node.Commands {
-		d.Commands = append(d.Commands, c.describe(root, append(append([]string{}, path...), child.Name)))
+		d.Commands = append(d.Commands, describeCommand(root, append(append([]string{}, path...), child.Name)))
 	}
 	return d
 }
@@ -129,7 +145,7 @@ func describeFlag(f Flag) FlagDescription {
 		Usage:       usage,
 		Placeholder: placeholder,
 		Switch:      f.Switch,
-		Repeat:      f.Repeat,
+		Repeat:      f.Repeat.String(),
 		Inherited:   f.Inherited,
 	}
 	if !f.Switch {
@@ -143,37 +159,18 @@ func describeFlag(f Flag) FlagDescription {
 }
 
 func describeValue(v Value) ValueDescription {
-	return ValueDescription{Kind: v.Kind, Choices: append([]string(nil), v.Choices...), Completer: v.Completer}
+	return ValueDescription{Kind: v.Kind.String(), Choices: append([]string(nil), v.Choices...), Completer: v.Completer}
 }
 
 var kindNames = map[Kind]string{Free: "free", Path: "path", Dir: "dir", Choice: "choice", Dynamic: "dynamic"}
 
-// String returns the kind's name as used in a Description: "free", "path",
+// String returns the kind's name, as used in a Description: "free", "path",
 // "dir", "choice" or "dynamic".
 func (k Kind) String() string {
 	if name, ok := kindNames[k]; ok {
 		return name
 	}
 	return fmt.Sprintf("Kind(%d)", int(k))
-}
-
-// MarshalText encodes the kind by name.
-func (k Kind) MarshalText() ([]byte, error) {
-	if _, ok := kindNames[k]; !ok {
-		return nil, fmt.Errorf("nwcli: unknown kind %d", int(k))
-	}
-	return []byte(k.String()), nil
-}
-
-// UnmarshalText decodes a kind name.
-func (k *Kind) UnmarshalText(text []byte) error {
-	for kind, name := range kindNames {
-		if name == string(text) {
-			*k = kind
-			return nil
-		}
-	}
-	return fmt.Errorf("nwcli: unknown kind %q", text)
 }
 
 var repeatNames = map[Repeat]string{Once: "once", Many: "many"}
@@ -185,23 +182,4 @@ func (r Repeat) String() string {
 		return name
 	}
 	return fmt.Sprintf("Repeat(%d)", int(r))
-}
-
-// MarshalText encodes the repeat mode by name.
-func (r Repeat) MarshalText() ([]byte, error) {
-	if _, ok := repeatNames[r]; !ok {
-		return nil, fmt.Errorf("nwcli: unknown repeat mode %d", int(r))
-	}
-	return []byte(r.String()), nil
-}
-
-// UnmarshalText decodes a repeat mode name.
-func (r *Repeat) UnmarshalText(text []byte) error {
-	for repeat, name := range repeatNames {
-		if name == string(text) {
-			*r = repeat
-			return nil
-		}
-	}
-	return fmt.Errorf("nwcli: unknown repeat mode %q", text)
 }

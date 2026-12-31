@@ -57,7 +57,7 @@ func TestDescribeMirrorsTheGrammar(t *testing.T) {
 		t.Fatalf("create = %+v", create)
 	}
 	item := create.Flags[0]
-	if item.Placeholder != "TITLE" || item.Usage != "Item TITLE" || len(item.Fields) != 2 || item.Fields[1].Repeat != Many {
+	if item.Placeholder != "TITLE" || item.Usage != "Item TITLE" || len(item.Fields) != 2 || item.Fields[1].Repeat != "many" {
 		t.Fatalf("item flag = %+v", item)
 	}
 	// Own flags first, then inherited ones from the root.
@@ -73,7 +73,7 @@ func TestDescribeMirrorsTheGrammar(t *testing.T) {
 	}
 
 	get := d.Command.Commands[1]
-	if get.Operands == nil || get.Operands.Max != Unlimited || get.Operands.Value.Kind != Dynamic || get.Operands.Value.Completer != "records" || get.Operands.Conflicts[0] != "all" {
+	if get.Operands == nil || get.Operands.Max != Unlimited || get.Operands.Value == nil || get.Operands.Value.Kind != "dynamic" || get.Operands.Value.Completer != "records" || get.Operands.Conflicts[0] != "all" {
 		t.Fatalf("get operands = %+v", get.Operands)
 	}
 	for _, f := range get.Flags {
@@ -103,7 +103,7 @@ func TestDescribeSwitchesHaveNoValue(t *testing.T) {
 		t.Fatalf("switch = %+v", verbose)
 	}
 	format := d.Command.Flags[1]
-	if format.Value == nil || format.Value.Kind != Choice || !reflect.DeepEqual(format.Value.Choices, []string{"text", "json"}) {
+	if format.Value == nil || format.Value.Kind != "choice" || !reflect.DeepEqual(format.Value.Choices, []string{"text", "json"}) {
 		t.Fatalf("choice flag = %+v", format)
 	}
 }
@@ -149,39 +149,61 @@ func TestDescribeDoesNotAliasTheTree(t *testing.T) {
 	}
 }
 
-func TestKindAndRepeatText(t *testing.T) {
-	for _, k := range []Kind{Free, Path, Dir, Choice, Dynamic} {
-		text, err := k.MarshalText()
-		if err != nil {
-			t.Fatal(err)
-		}
-		var back Kind
-		if err := back.UnmarshalText(text); err != nil || back != k {
-			t.Errorf("kind %v round trip = %v, %v", k, back, err)
+func TestKindAndRepeatNames(t *testing.T) {
+	for kind, name := range map[Kind]string{Free: "free", Path: "path", Dir: "dir", Choice: "choice", Dynamic: "dynamic", Kind(42): "Kind(42)"} {
+		if kind.String() != name {
+			t.Errorf("%d.String() = %q, want %q", int(kind), kind.String(), name)
 		}
 	}
-	for _, r := range []Repeat{Once, Many} {
-		text, err := r.MarshalText()
-		if err != nil {
-			t.Fatal(err)
-		}
-		var back Repeat
-		if err := back.UnmarshalText(text); err != nil || back != r {
-			t.Errorf("repeat %v round trip = %v, %v", r, back, err)
+	for repeat, name := range map[Repeat]string{Once: "once", Many: "many", Repeat(9): "Repeat(9)"} {
+		if repeat.String() != name {
+			t.Errorf("%d.String() = %q, want %q", int(repeat), repeat.String(), name)
 		}
 	}
-	if _, err := Kind(42).MarshalText(); err == nil {
-		t.Error("an unknown kind must not marshal")
+}
+
+// The description must not change how the grammar's own types encode.
+func TestGrammarTypesKeepTheirJSONEncoding(t *testing.T) {
+	out, err := json.Marshal(Value{Kind: Choice, Choices: []string{"a"}})
+	if err != nil || string(out) != `{"Kind":3,"Choices":["a"],"Completer":""}` {
+		t.Fatalf("Value encodes as %s, %v", out, err)
 	}
-	var k Kind
-	if err := k.UnmarshalText([]byte("bogus")); err == nil {
-		t.Error("an unknown kind name must not unmarshal")
+	var v Value
+	if err := json.Unmarshal([]byte(`{"Kind":4,"Completer":"x"}`), &v); err != nil || v.Kind != Dynamic {
+		t.Fatalf("numeric kind no longer decodes: %+v, %v", v, err)
 	}
-	var r Repeat
-	if err := r.UnmarshalText([]byte("twice")); err == nil {
-		t.Error("an unknown repeat name must not unmarshal")
+}
+
+func TestDescribeOmitsUnusableOperandValue(t *testing.T) {
+	root := &Command{Name: "app", Commands: []*Command{
+		{Name: "set", Operands: Operands{Usage: "ROW STATE", Max: 2, Positions: []Position{{Name: "ROW"}, {Name: "STATE"}}}},
+		{Name: "add", Operands: Operands{Usage: "ROW FILE...", Max: Unlimited, Positions: []Position{{Name: "ROW"}}, Value: Value{Kind: Path}}},
+	}}
+	d := root.Describe()
+	if v := d.Command.Commands[0].Operands.Value; v != nil {
+		t.Errorf("set: every operand has a position, yet value = %+v", v)
 	}
-	if Kind(42).String() != "Kind(42)" || Repeat(9).String() != "Repeat(9)" {
-		t.Error("unknown values need a readable String")
+	if v := d.Command.Commands[1].Operands.Value; v == nil || v.Kind != "path" {
+		t.Errorf("add: operands after the position take value, got %+v", v)
+	}
+	var buf bytes.Buffer
+	if err := root.WriteDescription(&buf); err != nil {
+		t.Fatal(err)
+	}
+	var raw struct {
+		Command struct {
+			Commands []struct {
+				Operands map[string]json.RawMessage `json:"operands"`
+			} `json:"commands"`
+		} `json:"command"`
+	}
+	if err := json.Unmarshal(buf.Bytes(), &raw); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := raw.Command.Commands[0].Operands["value"]; ok {
+		t.Error("set: operands.value written although no operand can use it")
+	}
+	if _, ok := raw.Command.Commands[1].Operands["value"]; !ok {
+		t.Error("add: operands.value missing")
 	}
 }

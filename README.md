@@ -100,13 +100,20 @@ The details:
 - Every command lists the flags that apply to it, its own first, then the
   inherited ones, which are marked `"inherited": true`. `Without` is already
   applied.
-- Value kinds and repeat modes appear as words.
+- Value kinds and repeat modes appear as words. Encoding the grammar's own
+  types (`Value`, `Flag`, …) is unchanged.
 - Dynamic values name their completer. A reader asks the program itself for
-  those candidates, through its completion command.
+  those candidates, through its completion command. The program chooses that
+  command's name, so the description doesn't contain it.
 - Typed operand positions appear under `operands.positions`, each with its
-  name and value.
-- `"nwcli"` is the format version.
-- The implicit `-h`/`--help` and the root's `help` command are not listed.
+  name and value. `operands.value` describes operands without a position, and
+  is omitted when every allowed operand has one.
+- `"nwcli"` is the format version. It changes only when existing readers
+  would misread a description, so readers ignore unknown fields and treat an
+  unknown kind as `free`.
+- What every nwcli program accepts implicitly is not listed: `-h`/`--help`,
+  the root's `help` command, and a bare `help` wherever a command's first
+  operand is not free text.
 
 ## Provenance
 

@@ -81,7 +81,8 @@ type Position struct {
 	Value Value
 }
 
-// ValueAt returns the description of the operand at index i (from 0).
+// ValueAt returns the Value of the operand at index i (from 0): its
+// position's, or Value for operands without a position.
 func (o Operands) ValueAt(i int) Value {
 	if i >= 0 && i < len(o.Positions) {
 		return o.Positions[i].Value
@@ -223,6 +224,8 @@ func (c *Command) Validate() error {
 				fail("--%s: a switch has no value kind, cannot accumulate and cannot begin items", f.Name)
 			case owner != nil && len(f.Fields) > 0:
 				fail("--%s: fields cannot have fields", f.Name)
+			case f.Inherited:
+				fail("--%s: Inherited is set by Resolve, not declared", f.Name)
 			case len(f.Fields) > 0 && f.Repeat == Many:
 				fail("--%s: an item flag repeats by beginning items, not by accumulating", f.Name)
 			default:
@@ -242,11 +245,13 @@ func (c *Command) Validate() error {
 			fail("%d operand positions but at most %d operands", len(o.Positions), o.Max)
 			return
 		}
+		positions := map[string]bool{}
 		for i, p := range o.Positions {
-			if p.Name == "" {
-				fail("operand position %d needs a name", i+1)
+			if p.Name == "" || positions[p.Name] {
+				fail("operand position %d needs a name of its own", i+1)
 				return
 			}
+			positions[p.Name] = true
 			if err = checkValue(fmt.Sprintf("%s: operand %s", where, p.Name), p.Value); err != nil {
 				return
 			}

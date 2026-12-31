@@ -22,7 +22,8 @@ const (
 )
 
 // Context describes the position a dynamic completer completes: the command,
-// the invocation-wide flags given so far, and the word being completed.
+// the invocation-wide flags given so far, the operands before the one being
+// completed, and the word being completed.
 type Context struct {
 	Path   []string
 	Flags  map[string][]string
