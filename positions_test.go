@@ -165,3 +165,41 @@ func TestValidateRejectsDeclaredInherited(t *testing.T) {
 		}
 	}
 }
+
+func TestNumberValues(t *testing.T) {
+	level := Value{Kind: Number, Range: &Range{Min: 0, Max: 1, Step: 0.01}}
+	root := &Command{Name: "app", Commands: []*Command{
+		{Name: "level", Operands: Operands{Usage: "ROW LEVEL", Max: 2, Positions: []Position{
+			{Name: "ROW", Value: Value{Kind: Choice, Choices: []string{"1A", "2B"}}},
+			{Name: "LEVEL", Value: level},
+		}}},
+		{Name: "gain", Flags: []Flag{{Name: "db", Value: Value{Kind: Number}}}},
+	}}
+	if err := root.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if cands, d := root.Complete([]string{"level", "2B", ""}, nil); len(cands) != 0 || d != NoFiles {
+		t.Fatalf("a number offers no candidates and no files: %q %d", values(cands), d)
+	}
+	d := root.Describe().Command.Commands[0].Operands.Positions[1].Value
+	if d.Kind != "number" || d.Range == nil || d.Range.Min != 0 || d.Range.Max != 1 || d.Range.Step != 0.01 {
+		t.Fatalf("described number = %+v", d)
+	}
+	if v := root.Describe().Command.Commands[1].Flags[0].Value; v.Kind != "number" || v.Range != nil {
+		t.Fatalf("unbounded number flag = %+v", v)
+	}
+	for name, v := range map[string]Value{
+		"range on a choice": {Kind: Choice, Choices: []string{"a"}, Range: &Range{Max: 1}},
+		"min above max":     {Kind: Number, Range: &Range{Min: 2, Max: 1}},
+		"negative step":     {Kind: Number, Range: &Range{Max: 1, Step: -1}},
+		"step beyond range": {Kind: Number, Range: &Range{Max: 1, Step: 2}},
+	} {
+		err := (&Command{Name: "app", Flags: []Flag{{Name: "x", Value: v}}}).Validate()
+		if err == nil || !strings.Contains(err.Error(), "range") {
+			t.Errorf("%s: err = %v", name, err)
+		}
+	}
+	if err := (&Command{Name: "app", Flags: []Flag{{Name: "x", Value: Value{Kind: Number, Range: &Range{Min: 5, Max: 5}}}}}).Validate(); err != nil {
+		t.Errorf("a single-value range is valid: %v", err)
+	}
+}

@@ -28,6 +28,7 @@ const (
 	Dir                 // a directory
 	Choice              // one of Value.Choices
 	Dynamic             // candidates supplied at completion time by Value.Completer
+	Number              // a number, optionally bounded by Value.Range
 )
 
 // Value describes a flag value or the operands of a command.
@@ -35,6 +36,15 @@ type Value struct {
 	Kind      Kind
 	Choices   []string // Choice: accepted values in display order
 	Completer string   // Dynamic: name of the completer supplying candidates
+	Range     *Range   // Number: the accepted values, or nil for any number
+}
+
+// Range bounds a Number value: Min and Max inclusive, and with a Step above 0
+// only Min + n*Step. Parsing doesn't enforce it; it informs help, completion
+// and descriptions, and the program checks values itself.
+type Range struct {
+	Min, Max float64
+	Step     float64 // 0 for any value between Min and Max
 }
 
 // Flag describes one --name option of a command.
@@ -292,6 +302,10 @@ func checkValue(where string, v Value) error {
 		return fmt.Errorf("%s: choices without Choice kind", where)
 	case (v.Kind == Dynamic) != (v.Completer != ""):
 		return fmt.Errorf("%s: a completer is required exactly for Dynamic values", where)
+	case v.Range != nil && v.Kind != Number:
+		return fmt.Errorf("%s: a range without Number kind", where)
+	case v.Range != nil && (v.Range.Min > v.Range.Max || v.Range.Step < 0 || v.Range.Step > v.Range.Max-v.Range.Min && v.Range.Max > v.Range.Min):
+		return fmt.Errorf("%s: range needs Min <= Max and 0 <= Step <= Max-Min", where)
 	}
 	return nil
 }
