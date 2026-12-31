@@ -92,11 +92,11 @@ type ValueDescription struct {
 	Range     *RangeDescription `json:"range,omitempty"`
 }
 
-// RangeDescription describes the bounds of a number value.
+// RangeDescription describes the bounds of a number value. A missing bound
+// leaves that side open.
 type RangeDescription struct {
-	Min  float64 `json:"min"`
-	Max  float64 `json:"max"`
-	Step float64 `json:"step,omitempty"`
+	Min *float64 `json:"min,omitempty"`
+	Max *float64 `json:"max,omitempty"`
 }
 
 // Describe returns a Description of c and its whole subtree. Call Validate
@@ -169,7 +169,7 @@ func describeFlag(f Flag) FlagDescription {
 func describeValue(v Value) ValueDescription {
 	d := ValueDescription{Kind: v.Kind.String(), Choices: append([]string(nil), v.Choices...), Completer: v.Completer}
 	if v.Range != nil {
-		d.Range = &RangeDescription{Min: v.Range.Min, Max: v.Range.Max, Step: v.Range.Step}
+		d.Range = &RangeDescription{Min: copyFloat(v.Range.Min), Max: copyFloat(v.Range.Max)}
 	}
 	return d
 }
@@ -194,4 +194,12 @@ func (r Repeat) String() string {
 		return name
 	}
 	return fmt.Sprintf("Repeat(%d)", int(r))
+}
+
+func copyFloat(f *float64) *float64 {
+	if f == nil {
+		return nil
+	}
+	v := *f
+	return &v
 }

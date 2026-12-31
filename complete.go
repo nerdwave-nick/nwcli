@@ -95,10 +95,11 @@ type scanned struct {
 // for an operand.
 func scan(node *Command, words []string, skip, values map[int]bool) scanned {
 	s := scanned{flags: map[string][]string{}}
+	skipValue := -1 // the value word of a flag that doesn't apply here
 	pendingTop := false
 	for i, a := range words {
 		switch {
-		case skip[i]:
+		case skip[i] || i == skipValue:
 			continue
 		case s.pending != nil:
 			if pendingTop {
@@ -118,8 +119,10 @@ func scan(node *Command, words []string, skip, values map[int]bool) scanned {
 		name, value, hasValue := strings.Cut(strings.TrimPrefix(a, "--"), "=")
 		f, owner, ok := node.Lookup(name)
 		if !ok || !strings.HasPrefix(a, "--") {
-			if !hasValue && values[i+1] {
-				skip = withSkipped(skip, i+1)
+			// Parse never takes a word starting with -- as a value, so such a
+			// word keeps its own meaning (e.g. the -- marker).
+			if values[i+1] && i+1 < len(words) && !strings.HasPrefix(words[i+1], "--") {
+				skipValue = i + 1
 			}
 			continue
 		}
@@ -252,15 +255,4 @@ func WriteCompletion(w io.Writer, cands []Candidate, d Directive, descriptions b
 	}
 	fmt.Fprintf(&b, ":%d\n", d)
 	io.WriteString(w, b.String())
-}
-
-// withSkipped returns skip with index i added, without changing the caller's
-// map.
-func withSkipped(skip map[int]bool, i int) map[int]bool {
-	out := make(map[int]bool, len(skip)+1)
-	for k, v := range skip {
-		out[k] = v
-	}
-	out[i] = true
-	return out
 }

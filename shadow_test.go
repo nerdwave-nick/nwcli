@@ -71,3 +71,52 @@ func TestCompletionSkipsValuesOfWithheldFlags(t *testing.T) {
 		t.Fatalf("inline value: %q", values(cands))
 	}
 }
+
+func TestInheritedFieldsShadowLikeOwnFields(t *testing.T) {
+	root := &Command{Name: "app",
+		Flags: []Flag{{Name: "note", Switch: true}},
+		Commands: []*Command{{Name: "mid",
+			Flags:    []Flag{{Name: "item", Fields: []Flag{{Name: "note"}}}},
+			Commands: []*Command{{Name: "leaf"}}}}}
+	if err := root.Validate(); err != nil {
+		t.Fatalf("a field shadowing a farther flag must be valid at every depth: %v", err)
+	}
+	for _, path := range [][]string{{"mid"}, {"mid", "leaf"}} {
+		for _, f := range root.Resolve(path...).Flags {
+			if f.Name == "note" {
+				t.Errorf("%v: root --note must be shadowed by the item field", path)
+			}
+		}
+	}
+	p, err := root.Parse([]string{"mid", "leaf", "--item", "a", "--note", "x"})
+	if err != nil || len(p.Items) != 1 || p.Items[0].Fields["note"][0] != "x" {
+		t.Fatalf("parse = %+v, %v", p, err)
+	}
+}
+
+func TestCollisionHintNamesTheFlagToWithhold(t *testing.T) {
+	root := &Command{Name: "app",
+		Flags:    []Flag{{Name: "item", Fields: []Flag{{Name: "note"}}}},
+		Commands: []*Command{{Name: "c", Flags: []Flag{{Name: "note", Switch: true}}}}}
+	if err := root.Validate(); err == nil || !strings.Contains(err.Error(), "withhold --item with Without") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestCompletionWithheldFlagAfterTheCommand(t *testing.T) {
+	root := &Command{Name: "app",
+		Flags: []Flag{{Name: "fmt"}},
+		Commands: []*Command{{Name: "go", Without: []string{"fmt"}, Operands: Operands{
+			Usage: "A", Max: 1, Value: Value{Kind: Choice, Choices: []string{"-a", "-b", "x"}},
+		}}}}
+	if err := root.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if cands, _ := root.Complete([]string{"go", "--fmt", "json", ""}, nil); values(cands) != "-a,-b,x" {
+		t.Fatalf("withheld flag after the command: %q", values(cands))
+	}
+	// A word starting with -- is never a flag value, so -- keeps its meaning.
+	if cands, _ := root.Complete([]string{"--fmt", "--", "go", "-"}, nil); values(cands) != "-a,-b" {
+		t.Fatalf("after --: %q", values(cands))
+	}
+}

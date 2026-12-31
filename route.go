@@ -33,6 +33,11 @@ func (c *Command) Resolve(path ...string) *Command {
 			if !withheld[f.Name] && !seen[f.Name] {
 				f.Inherited, seen[f.Name] = true, true
 				out.Flags = append(out.Flags, f)
+				// An inherited item flag's fields shadow farther flags too,
+				// as the command's own fields do.
+				for _, field := range f.Fields {
+					seen[field.Name] = true
+				}
 			}
 		}
 	}
@@ -71,7 +76,9 @@ func (c *Command) Route(argv []string) Route {
 			if hasValue || !strings.HasPrefix(a, "--") {
 				continue
 			}
-			if f, ok := current.Flag(name); ok && !f.Switch || !ok && node.declaresValue(name) {
+			f, ok := current.Flag(name)
+			takesValue := ok && !f.Switch || !ok && (node.declaresValue(name) || current.withheld[name] && c.pathDeclaresValue(r.Path, name))
+			if takesValue {
 				i++
 				r.values[i] = true
 			}
@@ -96,6 +103,25 @@ func (c *Command) Route(argv []string) Route {
 		}
 	}
 	return r
+}
+
+// pathDeclaresValue reports whether a command on the path from c (c
+// included) declares a top-level flag with this name that takes a value: the
+// origin of a flag withheld further down.
+func (c *Command) pathDeclaresValue(path []string, name string) bool {
+	node := c
+	for i := 0; node != nil; i++ {
+		for _, f := range node.Flags {
+			if f.Name == name && !f.Switch {
+				return true
+			}
+		}
+		if i == len(path) {
+			break
+		}
+		node = node.Find(path[i])
+	}
+	return false
 }
 
 // declaresValue reports whether the command or a descendant declares a flag

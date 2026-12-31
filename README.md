@@ -105,8 +105,9 @@ The details:
 - Dynamic values name their completer. A reader asks the program itself for
   those candidates, through its completion command. The program chooses that
   command's name, so the description doesn't contain it.
-- `number` values may carry a `range` (`min`, `max`, optional `step`).
-  Parsing doesn't enforce it; the program checks values itself.
+- `number` values may carry a `range` with an inclusive `min`, `max` or
+  both. A missing side is open. Parsing doesn't enforce it; the program
+  checks values itself.
 - Typed operand positions appear under `operands.positions`, each with its
   name and value. `operands.value` describes operands without a position, and
   is omitted when every allowed operand has one.
