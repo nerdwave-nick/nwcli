@@ -1,0 +1,58 @@
+name: Go
+
+# gofmt, a tidy go.mod, vet, and the tests with the race detector, on every
+# pull request and every push to main. The shell tests drive the real bash, zsh
+# and fish and skip where one is missing, so all three are installed here.
+# Other systems are only built for.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: go-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    name: gofmt, vet, test -race
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: false # no dependencies, no go.sum
+
+      - name: gofmt
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then
+            echo "not formatted with gofmt:"
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: go mod tidy
+        run: go mod tidy -diff
+
+      - name: go vet
+        run: go vet ./...
+
+      - name: Install the shells
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq zsh fish
+          bash --version | head -1 && zsh --version && fish --version
+
+      - name: go test -race
+        run: go test -race ./...
+
+      - name: Build for other systems
+        run: GOOS=darwin go build ./... && GOOS=windows go build ./...
