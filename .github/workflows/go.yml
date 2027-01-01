@@ -2,7 +2,7 @@ name: Go
 
 # gofmt, a tidy go.mod, vet, and the tests with the race detector, on every
 # pull request and every push to main. The shell tests drive the real bash, zsh
-# and fish and skip where one is missing, so all three are installed here.
+# and fish, so all three are installed here and required.
 # Other systems are only built for.
 on:
   push:
@@ -52,6 +52,8 @@ jobs:
           bash --version | head -1 && zsh --version && fish --version
 
       - name: go test -race
+        env:
+          NWCLI_REQUIRE_SHELLS: "1" # a missing shell fails instead of skipping
         run: go test -race ./...
 
       - name: Build for other systems
