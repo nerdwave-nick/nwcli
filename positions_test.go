@@ -241,40 +241,67 @@ func TestNumberValues(t *testing.T) {
 }
 
 func TestRangeSteps(t *testing.T) {
-	presets := Value{Kind: Number, Range: Between(0, 999).Every(1)}
 	root := &Command{Name: "app", Flags: []Flag{
-		{Name: "preset", Value: presets},
-		{Name: "even", Value: Value{Kind: Number, Range: (*Range)(nil).Every(2)}},
+		{Name: "preset", Value: Value{Kind: Number, Range: Between(0, 999).Every(1)}},
+		{Name: "even", Value: Value{Kind: Number, Range: Multiples(2)}},
 		{Name: "down", Value: Value{Kind: Number, Range: AtMost(0).Every(0.5)}},
+		{Name: "up", Value: Value{Kind: Number, Range: AtLeast(1).Every(0.25)}},
 	}}
 	if err := root.Validate(); err != nil {
 		t.Fatal(err)
 	}
 	flags := root.Describe().Command.Flags
-	for i, want := range []string{`{"min":0,"max":999,"step":1}`, `{"step":2}`, `{"max":0,"step":0.5}`} {
+	for i, want := range []string{`{"min":0,"max":999,"step":1}`, `{"step":2}`, `{"max":0,"step":0.5}`, `{"min":1,"step":0.25}`} {
 		if got, _ := json.Marshal(flags[i].Value.Range); string(got) != want {
 			t.Errorf("--%s range = %s, want %s", flags[i].Name, got, want)
 		}
 	}
-	// Every copies: the original range keeps no step.
+
+	// Every copies: no pointer is shared with the receiver or other copies,
+	// and a second Every replaces the step.
 	base := Between(0, 10)
-	if stepped := base.Every(1); base.Step != nil || *stepped.Step != 1 || *stepped.Max != 10 {
-		t.Fatal("Every must return a stepped copy")
+	a, b := base.Every(1), base.Every(2)
+	if base.Step != nil || a.Min == base.Min || a.Max == base.Max || a.Min == b.Min {
+		t.Fatal("Every must return a copy that shares no pointers")
 	}
-	nan, inf := math.NaN(), math.Inf(1)
-	zero, negative := 0.0, -1.0
+	*a.Max = 3
+	if *base.Max != 10 || *b.Max != 10 {
+		t.Fatal("changing a copy changed another range")
+	}
+	if *base.Every(2).Every(3).Step != 3 {
+		t.Fatal("Every must replace an existing step")
+	}
+
+	// Steps that equal or exceed the range, decimals and single values are
+	// valid: such a step only narrows the allowed values.
 	for name, r := range map[string]*Range{
-		"zero step":              Between(0, 1).Every(zero),
-		"negative step":          Between(0, 1).Every(negative),
-		"infinite step":          AtLeast(0).Every(inf),
-		"not a number step":      AtLeast(0).Every(nan),
-		"step beyond the range":  Between(0, 1).Every(2),
-		"step on a single value": Between(5, 5).Every(1),
-		"empty range":            {},
+		"step equal to max-min, decimals": Between(0.1, 0.3).Every(0.2),
+		"step equal to max-min, again":    Between(1.1, 1.3).Every(0.2),
+		"step equal to max-min, integers": Between(0, 1).Every(1),
+		"step beyond the range":           Between(0, 1).Every(2),
+		"step on a single value":          Between(5, 5).Every(1),
 	} {
-		err := (&Command{Name: "app", Flags: []Flag{{Name: "x", Value: Value{Kind: Number, Range: r}}}}).Validate()
-		if err == nil || !strings.Contains(err.Error(), "range") {
-			t.Errorf("%s: err = %v", name, err)
+		if err := (&Command{Name: "app", Flags: []Flag{{Name: "x", Value: Value{Kind: Number, Range: r}}}}).Validate(); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+
+	nan, inf := math.NaN(), math.Inf(1)
+	for name, tc := range map[string]struct {
+		r    *Range
+		want string
+	}{
+		"zero step":         {Between(0, 1).Every(0), "step must be a finite number above 0"},
+		"negative step":     {Between(0, 1).Every(-1), "step must be a finite number above 0"},
+		"infinite step":     {AtLeast(0).Every(inf), "step must be a finite number above 0"},
+		"not a number step": {Multiples(nan), "step must be a finite number above 0"},
+		"empty range":       {&Range{}, "an empty range"},
+		"infinite bound":    {AtLeast(-inf).Every(1), "bounds must be finite"},
+		"min above max":     {Between(2, 1).Every(1), "needs Min <= Max"},
+	} {
+		err := (&Command{Name: "app", Flags: []Flag{{Name: "x", Value: Value{Kind: Number, Range: tc.r}}}}).Validate()
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: err = %v, want %q", name, err, tc.want)
 		}
 	}
 }

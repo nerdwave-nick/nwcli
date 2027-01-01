@@ -100,14 +100,17 @@ The details:
 - Every command lists the flags that apply to it, its own first, then the
   inherited ones, which are marked `"inherited": true`. `Without` is already
   applied.
-- Value kinds and repeat modes appear as words. Encoding the grammar's own
-  types (`Value`, `Flag`, …) is unchanged.
+- Value kinds and repeat modes appear as words in the description. The
+  grammar's own types (`Value`, `Flag`, …) have no custom JSON encoding:
+  `Kind` and `Repeat` still encode as numbers.
 - Dynamic values name their completer. A reader asks the program itself for
   those candidates, through its completion command. The program chooses that
   command's name, so the description doesn't contain it.
-- `number` values may carry a `range` with an inclusive `min`, `max` or
-  both (a missing side is open) and an optional `step`, counted from `min`.
-  Parsing doesn't enforce it; the program checks values itself.
+- `number` values may carry a `range`: an inclusive `min`, `max` or both
+  (a missing side is open), and an optional `step` that allows only values
+  that far apart, counted from `min`, else from `max`, else from 0. A bound
+  off that grid is not allowed. Ranges are advisory: parsing doesn't enforce
+  them, and the program checks values itself.
 - Typed operand positions appear under `operands.positions`, each with its
   name and value. `operands.value` describes operands without a position, and
   is omitted when every allowed operand has one.

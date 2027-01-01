@@ -42,11 +42,12 @@ type Value struct {
 
 // Range bounds a Number value. Each bound is inclusive and optional: a nil
 // Min or Max leaves that side open, so no bound is ever infinite. An optional
-// Step allows only every Step-th value, counted from Min (from Max when only
-// Max is set, from 0 when neither is), for ranges too large for a Choice.
-// Parsing and help don't use it; it informs descriptions, and the program
-// checks values itself. Between, AtLeast and AtMost build ranges, and Every
-// adds a step.
+// Step allows only the values Step apart, counted from Min, or from Max when
+// only Max is set, or from 0 when neither is; it suits ranges too large for a
+// Choice. With a Step, a bound is allowed only if it lies on that grid, and a
+// Step larger than the range allows only the origin. Parsing and help don't
+// use a Range; it informs descriptions, and the program checks values itself.
+// Between, AtLeast, AtMost and Multiples build ranges, and Every adds a step.
 type Range struct {
 	Min, Max *float64
 	Step     *float64
@@ -61,12 +62,16 @@ func AtLeast(min float64) *Range { return &Range{Min: &min} }
 // AtMost returns the range of numbers no larger than max.
 func AtMost(max float64) *Range { return &Range{Max: &max} }
 
-// Every returns a copy of r that allows only every step-th value, e.g.
-// Between(0, 1000).Every(5). A nil r means no bounds.
+// Multiples returns the range of the multiples of step: no bounds, counted
+// from 0.
+func Multiples(step float64) *Range { return &Range{Step: &step} }
+
+// Every returns a copy of r with the given step, replacing any step r has,
+// e.g. Between(0, 1000).Every(5). The copy shares nothing with r.
 func (r *Range) Every(step float64) *Range {
 	out := Range{Step: &step}
 	if r != nil {
-		out.Min, out.Max = r.Min, r.Max
+		out.Min, out.Max = copyFloat(r.Min), copyFloat(r.Max)
 	}
 	return &out
 }
@@ -377,10 +382,6 @@ func checkRange(where string, r Range) error {
 		return nil
 	case !finite(*r.Step) || *r.Step <= 0:
 		return fmt.Errorf("%s: a range step must be a finite number above 0", where)
-	case both && *r.Min == *r.Max:
-		return fmt.Errorf("%s: a single-value range takes no step", where)
-	case both && *r.Step > *r.Max-*r.Min:
-		return fmt.Errorf("%s: a range step must not exceed Max-Min", where)
 	}
 	return nil
 }

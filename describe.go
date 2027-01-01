@@ -11,6 +11,10 @@ import (
 // or changed in meaning. Adding fields or value kinds does not change it, so
 // readers must ignore unknown fields and treat an unknown kind as "free". A
 // reader that meets a higher format than it knows should not trust the rest.
+//
+// Ranges are advisory (parsing doesn't enforce them), so fields added to them,
+// like "step", don't change the format either: a reader that ignores one
+// only offers a wider set of values.
 const DescriptionFormat = 1
 
 // Description is a machine-readable snapshot of a command tree, for other
@@ -92,8 +96,11 @@ type ValueDescription struct {
 	Range     *RangeDescription `json:"range,omitempty"`
 }
 
-// RangeDescription describes the bounds of a number value. A missing bound
-// leaves that side open; a missing step allows every value in between.
+// RangeDescription describes the bounds of a number value (see Range). A
+// missing bound leaves that side open. A step allows only the values that far
+// apart, counted from min, or from max when only max is given, or from 0; a
+// bound off that grid is not allowed, and without a step every value between
+// the bounds is.
 type RangeDescription struct {
 	Min  *float64 `json:"min,omitempty"`
 	Max  *float64 `json:"max,omitempty"`
