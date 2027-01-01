@@ -21,7 +21,9 @@ func TestNegativeNumbersAreOperands(t *testing.T) {
 		{[]string{"set", "x", "--", "-63"}, []string{"x", "-63"}},
 		{[]string{"set", "-1e3", "-7"}, []string{"-1e3", "-7"}},
 		{[]string{"level", "-5"}, []string{"-5"}},
-		{[]string{"level", "-6"}, nil}, // a flag of that name wins
+		{[]string{"set", "x", "-13th"}, []string{"x", "-13th"}},
+		{[]string{"set", "x", "-63dB"}, []string{"x", "-63dB"}}, // for the program to judge
+		{[]string{"level", "-6"}, nil},                          // a flag of that name wins
 	} {
 		p, err := c.Parse(tc.argv)
 		if tc.want == nil {
@@ -34,7 +36,7 @@ func TestNegativeNumbersAreOperands(t *testing.T) {
 			t.Errorf("%q: %+v, %v", tc.argv, p, err)
 		}
 	}
-	for _, argv := range [][]string{{"set", "x", "-63dB"}, {"set", "x", "-inf"}, {"set", "x", "-z"}, {"stop", "-5"}, {"-5"}} {
+	for _, argv := range [][]string{{"set", "x", "-inf"}, {"set", "x", "-z"}, {"stop", "-5"}, {"-5"}} {
 		if _, err := c.Parse(argv); err == nil {
 			t.Errorf("%q passed", argv)
 		}

@@ -2,7 +2,6 @@ package nwcli
 
 import (
 	"fmt"
-	"strconv"
 	"strings"
 )
 
@@ -106,9 +105,9 @@ func (c *Command) Route(argv []string) Route {
 	return r
 }
 
-// negative reports whether a is a negative number given as an operand, as in
-// "set -63" or "set -.5": the command takes operands, and no flag of it has
-// that digit as its shorthand.
+// negative reports whether a is an operand that begins as a negative number
+// does, as in "set -63", "set -.5" or "set -13th": the command takes operands,
+// and no flag of it has that digit as its shorthand.
 func (c *Command) negative(a string) bool {
 	if c.Operands.Max == 0 || len(a) < 2 || a[0] != '-' {
 		return false
@@ -118,9 +117,6 @@ func (c *Command) negative(a string) bool {
 		digit = a[2]
 	}
 	if digit < '0' || digit > '9' {
-		return false // not a number, or one in words such as -inf
-	}
-	if _, err := strconv.ParseFloat(a, 64); err != nil {
 		return false
 	}
 	taken := false

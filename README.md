@@ -50,8 +50,8 @@ func main() {
 }
 ```
 
-A negative number such as `-63` is an operand where a command takes any, unless
-a flag has that digit as its shorthand. Other words that begin with a dash need
+A word that begins like a negative number, such as `-63` or `-13th`, is an operand
+where a command takes any, unless a flag has that digit as its shorthand. Other words that begin with a dash need
 `--` before them.
 
 Operands can be typed one position at a time when they mean different

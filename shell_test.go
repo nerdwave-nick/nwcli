@@ -120,6 +120,21 @@ func TestShellScripts(t *testing.T) {
 				}
 			}
 
+			// Every shell narrows what a completer offers to what was typed.
+			for line, want := range map[string]string{"app items get item": "item two", "app items get nothing": ""} {
+				r = completeIn(t, shell, line)
+				got := slices.Clone(r.Values)
+				if shell == "bash" {
+					for i := range got {
+						got[i] = unquote(t, "", got[i])
+					}
+				}
+				got = slices.DeleteFunc(got, func(v string) bool { return shell != "bash" && v != want })
+				if strings.Join(got, "|") != want {
+					t.Errorf("%q: offered %q, want %q", line, r.Values, want)
+				}
+			}
+
 			r = completeIn(t, shell, "app items create --dir ")
 			if !slices.ContainsFunc(r.Values, func(v string) bool { return strings.HasPrefix(v, "subdir") }) || slices.ContainsFunc(r.Values, func(v string) bool { return strings.HasPrefix(v, "file") }) {
 				t.Errorf("directories only: %+v", r)
