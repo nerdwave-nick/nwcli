@@ -11,6 +11,10 @@ import (
 // or changed in meaning. Adding fields or value kinds does not change it, so
 // readers must ignore unknown fields and treat an unknown kind as "free". A
 // reader that meets a higher format than it knows should not trust the rest.
+//
+// Ranges are advisory (parsing doesn't enforce them), so fields added to them,
+// like "step", don't change the format either: a reader that ignores one
+// only offers a wider set of values.
 const DescriptionFormat = 1
 
 // Description is a machine-readable snapshot of a command tree, for other
@@ -92,11 +96,15 @@ type ValueDescription struct {
 	Range     *RangeDescription `json:"range,omitempty"`
 }
 
-// RangeDescription describes the bounds of a number value. A missing bound
-// leaves that side open.
+// RangeDescription describes the bounds of a number value (see Range). A
+// missing bound leaves that side open. A step allows only the values that far
+// apart, counted from min, or from max when only max is given, or from 0; a
+// bound off that grid is not allowed, and without a step every value between
+// the bounds is.
 type RangeDescription struct {
-	Min *float64 `json:"min,omitempty"`
-	Max *float64 `json:"max,omitempty"`
+	Min  *float64 `json:"min,omitempty"`
+	Max  *float64 `json:"max,omitempty"`
+	Step *float64 `json:"step,omitempty"`
 }
 
 // Describe returns a Description of c and its whole subtree. Call Validate
@@ -169,7 +177,7 @@ func describeFlag(f Flag) FlagDescription {
 func describeValue(v Value) ValueDescription {
 	d := ValueDescription{Kind: v.Kind.String(), Choices: append([]string(nil), v.Choices...), Completer: v.Completer}
 	if v.Range != nil {
-		d.Range = &RangeDescription{Min: copyFloat(v.Range.Min), Max: copyFloat(v.Range.Max)}
+		d.Range = &RangeDescription{Min: copyFloat(v.Range.Min), Max: copyFloat(v.Range.Max), Step: copyFloat(v.Range.Step)}
 	}
 	return d
 }
