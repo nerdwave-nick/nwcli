@@ -70,7 +70,7 @@ func (c *Command) Route(argv []string) Route {
 			r.Help = true
 			continue
 		}
-		if len(a) > 1 && a[0] == '-' {
+		if len(a) > 1 && a[0] == '-' && !current.negative(a) {
 			a = current.ExpandShort(a)
 			name, _, hasValue := strings.Cut(strings.TrimPrefix(a, "--"), "=")
 			if hasValue || !strings.HasPrefix(a, "--") {
@@ -103,6 +103,25 @@ func (c *Command) Route(argv []string) Route {
 		}
 	}
 	return r
+}
+
+// negative reports whether a is an operand that begins as a negative number
+// does, as in "set -63", "set -.5" or "set -13th": the command takes operands,
+// and no flag of it has that digit as its shorthand.
+func (c *Command) negative(a string) bool {
+	if c.Operands.Max == 0 || len(a) < 2 || a[0] != '-' {
+		return false
+	}
+	digit := a[1]
+	if digit == '.' && len(a) > 2 {
+		digit = a[2]
+	}
+	if digit < '0' || digit > '9' {
+		return false
+	}
+	taken := false
+	c.EachFlag(func(f Flag, _ *Flag) { taken = taken || f.Short != "" && f.Short[0] == a[1] })
+	return !taken
 }
 
 // pathDeclaresValue reports whether a command on the path from c (c
@@ -217,7 +236,7 @@ func (c *Command) Parse(argv []string) (*Parsed, error) {
 			p.Operands = append(p.Operands, argv[i+1:]...)
 			i = len(argv)
 			continue
-		case len(a) < 2 || a[0] != '-':
+		case len(a) < 2 || a[0] != '-' || node.negative(a):
 			p.Operands = append(p.Operands, a)
 			continue
 		}

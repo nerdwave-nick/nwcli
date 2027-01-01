@@ -65,7 +65,7 @@ __{{ID}}_quote() {
 
 _{{ID}}() {
     local -a words args lines
-    local cword i current opened= directive=1 skip line
+    local cword i current opened= directive=1 skip line typed
     __{{ID}}_words
     current=${words[cword]}
     [[ $current == [\'\"]* ]] && opened=${current:0:1}
@@ -88,8 +88,13 @@ _{{ID}}() {
     fi
     # Readline replaces only the text after the last ':' or '=' outside quotes.
     [[ $opened ]] || skip=${current%"${current##*[:=]}"}
+    # bash doesn't filter the candidates as the other shells do.
+    typed=${args[-1]}
+    [[ $typed == --*=* ]] && typed=${typed#*=}
     for line in "${lines[@]}"; do
-        line=$(__{{ID}}_quote "${line%%$'\t'*}" "$opened")
+        line=${line%%$'\t'*}
+        [[ $line == "$typed"* ]] || continue
+        line=$(__{{ID}}_quote "$line" "$opened")
         COMPREPLY+=("${line#"$skip"}")
     done
     ((${#COMPREPLY[@]} == 0 && !(directive & 4))) && compopt -o default

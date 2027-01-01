@@ -62,7 +62,7 @@ func (c *Command) Complete(args []string, completers map[string]Completer) ([]Ca
 			return completeValue(f.Value, ctx, completers)
 		}
 		return nil, NoFiles
-	case !s.afterDash && strings.HasPrefix(current, "-"):
+	case !s.afterDash && strings.HasPrefix(current, "-") && !node.negative(current):
 		return flagNames(node, s, current), NoFiles
 	case len(node.Commands) > 0:
 		return subcommands(node, len(r.Path) == 0, current), NoFiles
@@ -107,7 +107,7 @@ func scan(node *Command, words []string, skip, values map[int]bool) scanned {
 			}
 			s.pending = nil
 			continue
-		case s.afterDash || len(a) < 2 || a[0] != '-':
+		case s.afterDash || len(a) < 2 || a[0] != '-' || node.negative(a):
 			s.operands++
 			s.operandWords = append(s.operandWords, a)
 			continue
